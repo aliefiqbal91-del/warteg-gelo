@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Utensils,
   Search,
@@ -15,8 +15,14 @@ import {
   X,
   CreditCard,
   Banknote,
-  ChefHat
+  ChefHat,
+  History,
+  RefreshCw,
+  Database
 } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from './supabaseClient';
+
+const LOCAL_STORAGE_KEY = 'warteg_bahari_saved_orders_v1';
 
 const MENU_ITEMS = [
   // Lauk Utama
@@ -257,6 +263,31 @@ const formatRupiah = (number) => {
   }).format(number);
 };
 
+const formatDateTime = (isoString) => {
+  if (!isoString) return '';
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  }).format(new Date(isoString));
+};
+
+const readLocalOrders = () => {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeLocalOrders = (orders) => {
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(orders));
+  } catch {
+    // Abaikan jika penyimpanan lokal penuh
+  }
+};
+
 export default function App() {
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -273,6 +304,50 @@ export default function App() {
   const [customerName, setCustomerName] = useState('');
   const [showReceipt, setShowReceipt] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
+
+  // State Pop-up Pesanan Tersimpan & Supabase
+  const [showSavedModal, setShowSavedModal] = useState(false);
+  const [savedOrders, setSavedOrders] = useState([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [dbStatus, setDbStatus] = useState(
+    isSupabaseConfigured ? 'supabase' : 'local'
+  );
+  const [dbError, setDbError] = useState('');
+
+  const fetchSavedOrders = useCallback(async () => {
+    setIsLoadingOrders(true);
+    setDbError('');
+
+    if (!isSupabaseConfigured || !supabase) {
+      setDbStatus('local');
+      setSavedOrders(readLocalOrders());
+      setIsLoadingOrders(false);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(30);
+
+    if (error) {
+      setDbStatus('local');
+      setDbError(error.message);
+      setSavedOrders(readLocalOrders());
+    } else {
+      setDbStatus('supabase');
+      setSavedOrders(data || []);
+      writeLocalOrders(data || []);
+    }
+
+    setIsLoadingOrders(false);
+  }, []);
+
+  useEffect(() => {
+    fetchSavedOrders();
+  }, [fetchSavedOrders]);
 
   const filteredMenu = MENU_ITEMS.filter((item) => {
     const matchesCategory = selectedCategory === 'Semua' || item.category === selectedCategory;
@@ -322,11 +397,120 @@ export default function App() {
   const totalAmount = itemsSubtotal + ricePrice + serviceFee;
   const isFreeTeaEligible = itemsSubtotal + ricePrice >= 30000;
 
-  const handleCheckout = (e) => {
+  const handleCheckout = async (e) => {
     e.preventDefault();
+    setIsSubmitting(true);
+    setDbError('');
+
     const randomNum = `WTG-${Math.floor(1000 + Math.random() * 9000)}`;
-    setOrderNumber(randomNum);
+    const combinedNotes = [...selectedNotes, customNote].filter(Boolean).join(', ');
+    const compactItems = cart.map((item) => ({
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      qty: item.qty,
+      emoji: item.emoji
+    }));
+
+    const payload = {
+      order_number: randomNum,
+      customer_name: customerName.trim(),
+      order_type: orderType,
+      payment_method: paymentMethod,
+      rice_name: selectedRice.name,
+      rice_price: ricePrice,
+      service_fee: serviceFee,
+      items_subtotal: itemsSubtotal,
+      total_amount: totalAmount,
+      free_tea: isFreeTeaEligible,
+      notes: combinedNotes,
+      items: compactItems
+    };
+
+    let savedRecord = {
+      ...payload,
+      id: `local-${Date.now()}`,
+      created_at: new Date().toISOString()
+    };
+
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('orders')
+        .insert([payload])
+        .select()
+        .single();
+
+      if (error) {
+        setDbStatus('local');
+        setDbError(error.message);
+        const updatedLocal = [savedRecord, ...readLocalOrders()];
+        writeLocalOrders(updatedLocal);
+        setSavedOrders(updatedLocal);
+      } else if (data) {
+        setDbStatus('supabase');
+        savedRecord = data;
+        setSavedOrders((prev) => {
+          const next = [data, ...prev];
+          writeLocalOrders(next);
+          return next;
+        });
+      }
+    } else {
+      setDbStatus('local');
+      const updatedLocal = [savedRecord, ...readLocalOrders()];
+      writeLocalOrders(updatedLocal);
+      setSavedOrders(updatedLocal);
+    }
+
+    setOrderNumber(savedRecord.order_number);
     setShowReceipt(true);
+    setIsSubmitting(false);
+  };
+
+  const handleReorderSaved = (order) => {
+    const matchedRice =
+      RICE_OPTIONS.find((r) => r.name === order.rice_name) || RICE_OPTIONS[2];
+    setSelectedRice(matchedRice);
+
+    const rebuiltCart = Array.isArray(order.items)
+      ? order.items
+          .map((savedItem) => {
+            const baseMenu = MENU_ITEMS.find((m) => m.id === savedItem.id);
+            if (baseMenu) {
+              return { ...baseMenu, qty: savedItem.qty || 1 };
+            }
+            return {
+              id: savedItem.id || `custom-${savedItem.name}`,
+              name: savedItem.name,
+              price: savedItem.price || 0,
+              qty: savedItem.qty || 1,
+              emoji: savedItem.emoji || '🍽️'
+            };
+          })
+      : [];
+
+    setCart(rebuiltCart);
+    setCustomerName(order.customer_name || '');
+    setOrderType(order.order_type || 'Makan di Tempat');
+    setPaymentMethod(order.payment_method || 'QRIS');
+    setCustomNote(order.notes || '');
+    setSelectedNotes([]);
+    setShowSavedModal(false);
+  };
+
+  const handleDeleteSavedOrder = async (order) => {
+    if (isSupabaseConfigured && supabase && !String(order.id).startsWith('local-')) {
+      const { error } = await supabase.from('orders').delete().eq('id', order.id);
+      if (error) {
+        setDbError(error.message);
+        return;
+      }
+    }
+    setSavedOrders((prev) => {
+      const next = prev.filter((item) => item.id !== order.id);
+      writeLocalOrders(next);
+      return next;
+    });
   };
 
   const resetOrder = () => {
@@ -342,31 +526,48 @@ export default function App() {
     <div className="min-h-screen bg-[#FDF8F2] text-stone-800 font-sans">
       {/* Header / Navbar */}
       <header className="sticky top-0 z-30 bg-[#FDF8F2]/95 backdrop-blur-md border-b border-orange-200/80 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#D95D24] text-white flex items-center justify-center shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#D95D24] text-white flex items-center justify-center shadow-sm shrink-0">
               <Utensils className="w-5 h-5" />
             </div>
-            <div>
-              <h1 className="font-bold text-lg sm:text-xl tracking-tight text-stone-900 leading-none">
+            <div className="min-w-0">
+              <h1 className="font-bold text-lg sm:text-xl tracking-tight text-stone-900 leading-none truncate">
                 Warteg Bahari <span className="text-[#D95D24]">Nusantara</span>
               </h1>
-              <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1.5 truncate">
+                <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
                 Masakan Rumah Hangat • Buka 06.00 – 22.00
               </p>
             </div>
           </div>
 
-          <div className="hidden md:flex items-center gap-6 text-sm text-stone-600">
-            <span className="flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#D95D24]" />
-              Jl. Raya Pamulang No. 45
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-[#2E5A36]" />
-              Siap Saji ±5 Menit
-            </span>
+          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+            <div className="hidden md:flex items-center gap-5 text-sm text-stone-600">
+              <span className="flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-[#D95D24]" />
+                Jl. Raya Pamulang No. 45
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-[#2E5A36]" />
+                Siap Saji ±5 Menit
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowSavedModal(true);
+                fetchSavedOrders();
+              }}
+              className="px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 border border-orange-200 text-stone-800 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-2xs transition cursor-pointer"
+            >
+              <History className="w-4 h-4 text-[#D95D24]" />
+              <span>Pesanan Tersimpan</span>
+              <span className="px-2 py-0.5 rounded-full bg-[#2E5A36] text-white text-xs font-bold">
+                {savedOrders.length}
+              </span>
+            </button>
           </div>
         </div>
       </header>
@@ -823,17 +1024,149 @@ export default function App() {
 
                 <button
                   type="submit"
-                  disabled={cart.length === 0 && selectedRice.id === 'tanpa-nasi'}
+                  disabled={isSubmitting || (cart.length === 0 && selectedRice.id === 'tanpa-nasi')}
                   className="w-full py-3.5 rounded-xl bg-[#D95D24] hover:bg-[#c24e19] disabled:bg-stone-300 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Receipt className="w-4 h-4" />
-                  Pesan Sekarang • {formatRupiah(totalAmount)}
+                  {isSubmitting
+                    ? 'Menyimpan Pesanan...'
+                    : `Pesan Sekarang • ${formatRupiah(totalAmount)}`}
                 </button>
               </div>
             </form>
           </div>
         </div>
       </main>
+
+      {/* Pop-up Pesanan Tersimpan */}
+      {showSavedModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
+            <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-orange-100 text-[#D95D24] flex items-center justify-center">
+                  <History className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base sm:text-lg text-stone-900 leading-tight">
+                    Pesanan Tersimpan
+                  </h3>
+                  <p className="text-xs text-stone-500 flex items-center gap-1 mt-0.5">
+                    <Database className="w-3 h-3 text-[#2E5A36]" />
+                    {dbStatus === 'supabase'
+                      ? 'Terhubung ke Supabase'
+                      : 'Mode Lokal (LocalStorage)'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={fetchSavedOrders}
+                  title="Muat ulang"
+                  className="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center text-stone-600 cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isLoadingOrders ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSavedModal(false)}
+                  className="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center text-stone-600 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {dbError && (
+              <div className="mx-6 mt-4 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                Supabase fallback aktif: {dbError}
+              </div>
+            )}
+
+            <div className="p-6 overflow-y-auto space-y-3 flex-1">
+              {isLoadingOrders ? (
+                <p className="text-sm text-stone-500 text-center py-8">
+                  Memuat daftar pesanan tersimpan...
+                </p>
+              ) : savedOrders.length === 0 ? (
+                <div className="text-center py-10 space-y-2">
+                  <p className="text-sm font-medium text-stone-600">
+                    Belum ada pesanan tersimpan.
+                  </p>
+                  <p className="text-xs text-stone-400">
+                    Pesanan yang Anda checkout akan otomatis tersimpan di sini.
+                  </p>
+                </div>
+              ) : (
+                savedOrders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="rounded-2xl border border-stone-200 p-4 bg-[#FDF8F2]/60 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-extrabold text-sm text-stone-900">
+                            {order.order_number}
+                          </span>
+                          <span className="text-xs font-semibold text-[#2E5A36]">
+                            • {order.customer_name}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-500 mt-0.5">
+                          {formatDateTime(order.created_at)} • {order.order_type} •{' '}
+                          {order.payment_method}
+                        </p>
+                      </div>
+                      <span className="font-extrabold text-sm text-[#D95D24] shrink-0">
+                        {formatRupiah(order.total_amount || 0)}
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-stone-700 bg-white rounded-xl p-2.5 border border-stone-100">
+                      <span className="font-semibold">{order.rice_name}</span>
+                      {Array.isArray(order.items) && order.items.length > 0 && (
+                        <span>
+                          {' '}
+                          +{' '}
+                          {order.items
+                            .map((it) => `${it.name} (${it.qty}x)`)
+                            .join(', ')}
+                        </span>
+                      )}
+                      {order.notes && (
+                        <p className="text-[11px] text-amber-800 mt-1">
+                          Catatan: {order.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSavedOrder(order)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Hapus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleReorderSaved(order)}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#2E5A36] hover:bg-[#24472a] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Muat ke Piring
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Struk Digital */}
       {showReceipt && (
@@ -844,7 +1177,10 @@ export default function App() {
                 <CheckCircle2 className="w-7 h-7 text-emerald-600" />
                 <div>
                   <h3 className="font-extrabold text-lg text-stone-900">Pesanan Diterima!</h3>
-                  <p className="text-xs text-stone-500">No. Antrean: {orderNumber}</p>
+                  <p className="text-xs text-stone-500">
+                    No. Antrean: {orderNumber} •{' '}
+                    {dbStatus === 'supabase' ? 'Tersimpan di Supabase' : 'Tersimpan Lokal'}
+                  </p>
                 </div>
               </div>
               <button
