@@ -274,7 +274,6 @@ export default function App() {
   const [showReceipt, setShowReceipt] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
 
-  // Filter menu
   const filteredMenu = MENU_ITEMS.filter((item) => {
     const matchesCategory = selectedCategory === 'Semua' || item.category === selectedCategory;
     const matchesSearch =
@@ -283,7 +282,6 @@ export default function App() {
     return matchesCategory && matchesSearch;
   });
 
-  // Tambah item ke piring
   const addToCart = (item) => {
     setCart((prev) => {
       const existing = prev.find((i) => i.id === item.id);
@@ -294,7 +292,6 @@ export default function App() {
     });
   };
 
-  // Kurangi atau hapus item
   const updateQty = (id, delta) => {
     setCart((prev) =>
       prev
@@ -303,25 +300,22 @@ export default function App() {
     );
   };
 
-  // Paket hemat tanggal tua
   const applyPaketHemat = () => {
-    setSelectedRice(RICE_OPTIONS[2]); // Nasi 1 porsi (5.000)
+    setSelectedRice(RICE_OPTIONS[2]);
     setCart([
-      { ...MENU_ITEMS[3], qty: 1 }, // Telur Dadar (7.000)
-      { ...MENU_ITEMS[4], qty: 1 }, // Orek Tempe (5.000)
-      { ...MENU_ITEMS[10], qty: 1 } // Tempe Mendoan (2.500)
+      { ...MENU_ITEMS[3], qty: 1 },
+      { ...MENU_ITEMS[4], qty: 1 },
+      { ...MENU_ITEMS[10], qty: 1 }
     ]);
     setSelectedNotes(['Kuah Sayur Banjir', 'Sambal Terasi Pisah']);
   };
 
-  // Toggle catatan cepat
   const toggleNote = (note) => {
     setSelectedNotes((prev) =>
       prev.includes(note) ? prev.filter((n) => n !== note) : [...prev, note]
     );
   };
 
-  // Kalkulasi harga
   const itemsSubtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   const ricePrice = selectedRice.price;
   const serviceFee = orderType === 'Bungkus' ? 1000 : orderType === 'Pesan Antar' ? 5000 : 0;
@@ -398,6 +392,7 @@ export default function App() {
 
             <div className="flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
               <button
+                type="button"
                 onClick={applyPaketHemat}
                 className="px-5 py-3 rounded-xl bg-[#D95D24] hover:bg-[#c24e19] text-white font-semibold text-sm shadow-lg shadow-black/20 transition flex items-center justify-center gap-2 cursor-pointer"
               >
@@ -433,6 +428,7 @@ export default function App() {
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 {CATEGORIES.map((category) => (
                   <button
+                    type="button"
                     key={category}
                     onClick={() => setSelectedCategory(category)}
                     className={`px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition cursor-pointer ${
@@ -452,6 +448,7 @@ export default function App() {
               <div className="bg-white rounded-2xl p-12 text-center border border-orange-100">
                 <p className="text-stone-500 font-medium">Lauk "{searchQuery}" tidak ditemukan di etalase.</p>
                 <button
+                  type="button"
                   onClick={() => {
                     setSearchQuery('');
                     setSelectedCategory('Semua');
@@ -521,6 +518,7 @@ export default function App() {
                         {inCart ? (
                           <div className="flex items-center gap-2 bg-orange-50 border border-orange-200 rounded-xl px-2 py-1">
                             <button
+                              type="button"
                               onClick={() => updateQty(item.id, -1)}
                               className="w-7 h-7 rounded-lg bg-white text-stone-700 hover:bg-orange-100 flex items-center justify-center shadow-2xs cursor-pointer"
                             >
@@ -530,6 +528,7 @@ export default function App() {
                               {inCart.qty}
                             </span>
                             <button
+                              type="button"
                               onClick={() => updateQty(item.id, 1)}
                               className="w-7 h-7 rounded-lg bg-[#D95D24] text-white hover:bg-[#c24e19] flex items-center justify-center shadow-2xs cursor-pointer"
                             >
@@ -538,6 +537,7 @@ export default function App() {
                           </div>
                         ) : (
                           <button
+                            type="button"
                             onClick={() => addToCart(item)}
                             className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-[#D95D24] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
                           >
@@ -557,3 +557,359 @@ export default function App() {
           <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 space-y-5">
             <form
               onSubmit={handleCheckout}
+              className="bg-white rounded-2xl border border-orange-200/90 shadow-md overflow-hidden"
+            >
+              {/* Header Piring */}
+              <div className="bg-[#2E5A36] text-white px-5 py-4 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <ShoppingBag className="w-5 h-5 text-amber-300" />
+                  <div>
+                    <h2 className="font-bold text-base">Piring Pesanan Anda</h2>
+                    <p className="text-xs text-emerald-200">
+                      {cart.reduce((sum, i) => sum + i.qty, 0)} lauk terpilih
+                    </p>
+                  </div>
+                </div>
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCart([])}
+                    className="text-xs text-emerald-200 hover:text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Kosongkan
+                  </button>
+                )}
+              </div>
+
+              <div className="p-5 space-y-5">
+                {/* Visualisasi Piring Daun Pisang */}
+                <div className="bg-[#F4EFE6] rounded-2xl p-4 border border-stone-200/80 text-center">
+                  <div className="w-44 h-44 mx-auto rounded-full bg-white border-4 border-stone-200 shadow-inner flex items-center justify-center relative overflow-hidden">
+                    <div className="w-36 h-36 rounded-full bg-[#3A7244] border-2 border-dashed border-emerald-200/50 flex flex-wrap items-center justify-center gap-1.5 p-3">
+                      {selectedRice.id !== 'tanpa-nasi' && (
+                        <span
+                          title={selectedRice.name}
+                          className="px-2 py-1 rounded-full bg-white text-stone-800 text-[11px] font-bold shadow-xs"
+                        >
+                          🍚 Nasi
+                        </span>
+                      )}
+                      {cart.length === 0 ? (
+                        <span className="text-xs text-emerald-100/90 font-medium px-2">
+                          Piring masih kosong, pilih lauk di samping
+                        </span>
+                      ) : (
+                        cart.map((item) => (
+                          <span
+                            key={item.id}
+                            title={`${item.name} (${item.qty}x)`}
+                            className="w-8 h-8 rounded-full bg-white/95 shadow-xs flex items-center justify-center text-base relative"
+                          >
+                            {item.emoji}
+                            {item.qty > 1 && (
+                              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#D95D24] text-white text-[9px] font-bold flex items-center justify-center">
+                                {item.qty}
+                              </span>
+                            )}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-stone-500 mt-2">
+                    Simulasi penyajian piring beralas daun pisang
+                  </p>
+                </div>
+
+                {/* Pilihan Nasi */}
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
+                    1. Pilih Porsi Nasi
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {RICE_OPTIONS.map((rice) => (
+                      <button
+                        type="button"
+                        key={rice.id}
+                        onClick={() => setSelectedRice(rice)}
+                        className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                          selectedRice.id === rice.id
+                            ? 'border-[#D95D24] bg-orange-50/70'
+                            : 'border-stone-200 hover:border-stone-300'
+                        }`}
+                      >
+                        <div className="font-semibold text-xs text-stone-900">{rice.name}</div>
+                        <div className="text-xs font-bold text-[#2E5A36] mt-0.5">
+                          {rice.price === 0 ? 'Gratis' : formatRupiah(rice.price)}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Daftar Lauk di Keranjang */}
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
+                    2. Rincian Lauk & Sayur
+                  </label>
+                  {cart.length === 0 ? (
+                    <p className="text-xs text-stone-400 italic py-2">
+                      Belum ada lauk yang ditambahkan.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {cart.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between text-sm bg-stone-50 px-3 py-2 rounded-xl"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span>{item.emoji}</span>
+                            <div className="truncate">
+                              <p className="font-medium text-stone-800 truncate">{item.name}</p>
+                              <p className="text-xs text-stone-500">
+                                {formatRupiah(item.price)} x {item.qty}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => updateQty(item.id, -1)}
+                              className="w-6 h-6 rounded-md bg-white border border-stone-200 flex items-center justify-center text-stone-600 hover:bg-stone-100 cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="w-5 text-center text-xs font-bold">{item.qty}</span>
+                            <button
+                              type="button"
+                              onClick={() => updateQty(item.id, 1)}
+                              className="w-6 h-6 rounded-md bg-white border border-stone-200 flex items-center justify-center text-stone-600 hover:bg-stone-100 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Catatan Racikan */}
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
+                    3. Catatan Racikan (Opsional)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {QUICK_NOTES.map((note) => {
+                      const active = selectedNotes.includes(note);
+                      return (
+                        <button
+                          type="button"
+                          key={note}
+                          onClick={() => toggleNote(note)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                            active
+                              ? 'bg-[#2E5A36] text-white border-[#2E5A36]'
+                              : 'bg-stone-50 text-stone-600 border-stone-200 hover:border-stone-300'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {note}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={customNote}
+                    onChange={(e) => setCustomNote(e.target.value)}
+                    placeholder="Catatan tambahan (misal: ayam bagian paha)..."
+                    className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs focus:outline-none focus:border-[#D95D24]"
+                  />
+                </div>
+
+                {/* Tipe Pesanan & Nama Pemesan */}
+                <div className="grid grid-cols-1 gap-3 pt-2 border-t border-stone-100">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">
+                      4. Penyajian & Pembayaran
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {['Makan di Tempat', 'Bungkus', 'Pesan Antar'].map((type) => (
+                        <button
+                          type="button"
+                          key={type}
+                          onClick={() => setOrderType(type)}
+                          className={`py-2 px-2 rounded-xl text-xs font-semibold border text-center transition cursor-pointer ${
+                            orderType === type
+                              ? 'bg-orange-50 border-[#D95D24] text-[#D95D24]'
+                              : 'border-stone-200 text-stone-600 hover:bg-stone-50'
+                          }`}
+                        >
+                          {type}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('QRIS')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        paymentMethod === 'QRIS'
+                          ? 'bg-stone-900 text-white border-stone-900'
+                          : 'border-stone-200 text-stone-600'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      QRIS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('Tunai')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        paymentMethod === 'Tunai'
+                          ? 'bg-stone-900 text-white border-stone-900'
+                          : 'border-stone-200 text-stone-600'
+                      }`}
+                    >
+                      <Banknote className="w-3.5 h-3.5" />
+                      Tunai di Kasir
+                    </button>
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Nama Pemesan / Nomor Meja..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:border-[#D95D24]"
+                  />
+                </div>
+
+                {/* Ringkasan Biaya */}
+                <div className="bg-stone-50 rounded-xl p-3.5 space-y-1.5 text-xs">
+                  <div className="flex justify-between text-stone-600">
+                    <span>Subtotal Lauk & Minum</span>
+                    <span>{formatRupiah(itemsSubtotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-stone-600">
+                    <span>{selectedRice.name}</span>
+                    <span>{formatRupiah(ricePrice)}</span>
+                  </div>
+                  {serviceFee > 0 && (
+                    <div className="flex justify-between text-stone-600">
+                      <span>
+                        {orderType === 'Bungkus' ? 'Kertas Minyak & Karet' : 'Ongkos Kirim Lokal'}
+                      </span>
+                      <span>{formatRupiah(serviceFee)}</span>
+                    </div>
+                  )}
+                  {isFreeTeaEligible && (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>🎁 Bonus Es Teh Manis</span>
+                      <span>GRATIS</span>
+                    </div>
+                  )}
+                  <div className="pt-2 border-t border-stone-200 flex justify-between items-center text-base font-extrabold text-stone-900">
+                    <span>Total Bayar</span>
+                    <span className="text-[#D95D24]">{formatRupiah(totalAmount)}</span>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={cart.length === 0 && selectedRice.id === 'tanpa-nasi'}
+                  className="w-full py-3.5 rounded-xl bg-[#D95D24] hover:bg-[#c24e19] disabled:bg-stone-300 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Receipt className="w-4 h-4" />
+                  Pesan Sekarang • {formatRupiah(totalAmount)}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </main>
+
+      {/* Modal Struk Digital */}
+      {showReceipt && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-4 border-b border-dashed border-stone-300">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-7 h-7 text-emerald-600" />
+                <div>
+                  <h3 className="font-extrabold text-lg text-stone-900">Pesanan Diterima!</h3>
+                  <p className="text-xs text-stone-500">No. Antrean: {orderNumber}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReceipt(false)}
+                className="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center text-stone-500 hover:text-stone-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-sm">
+              <div className="flex justify-between text-xs text-stone-500">
+                <span>Pemesan: <strong className="text-stone-800">{customerName}</strong></span>
+                <span>{orderType} • {paymentMethod}</span>
+              </div>
+
+              <div className="bg-stone-50 rounded-2xl p-3.5 space-y-2 border border-stone-100">
+                {selectedRice.id !== 'tanpa-nasi' && (
+                  <div className="flex justify-between text-xs">
+                    <span>{selectedRice.name}</span>
+                    <span className="font-semibold">{formatRupiah(selectedRice.price)}</span>
+                  </div>
+                )}
+                {cart.map((item) => (
+                  <div key={item.id} className="flex justify-between text-xs">
+                    <span>
+                      {item.name} <span className="text-stone-400">x{item.qty}</span>
+                    </span>
+                    <span className="font-semibold">{formatRupiah(item.price * item.qty)}</span>
+                  </div>
+                ))}
+                {isFreeTeaEligible && (
+                  <div className="flex justify-between text-xs text-emerald-700 font-semibold">
+                    <span>Bonus Es Teh Manis (Promo)</span>
+                    <span>Rp 0</span>
+                  </div>
+                )}
+              </div>
+
+              {(selectedNotes.length > 0 || customNote) && (
+                <div className="text-xs bg-amber-50 text-amber-900 p-3 rounded-xl border border-amber-200/70">
+                  <span className="font-bold">Catatan Dapur: </span>
+                  {[...selectedNotes, customNote].filter(Boolean).join(', ')}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-dashed border-stone-300 flex justify-between items-center font-extrabold text-base">
+                <span>Total Dibayar</span>
+                <span className="text-[#D95D24]">{formatRupiah(totalAmount)}</span>
+              </div>
+            </div>
+
+            <div className="pt-2 flex gap-2.5">
+              <button
+                type="button"
+                onClick={resetOrder}
+                className="w-full py-3 rounded-xl bg-[#2E5A36] hover:bg-[#24472a] text-white font-semibold text-sm transition cursor-pointer"
+              >
+                Buat Pesanan Baru
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
