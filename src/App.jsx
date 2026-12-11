@@ -18,11 +18,18 @@ import {
   ChefHat,
   History,
   RefreshCw,
-  Database
+  Database,
+  LogIn,
+  LogOut,
+  UserCheck,
+  Mail,
+  Lock,
+  User
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 const LOCAL_STORAGE_KEY = 'warteg_bahari_saved_orders_v1';
+const LOCAL_SESSION_KEY = 'warteg_bahari_local_user_v1';
 
 const MENU_ITEMS = [
   // Lauk Utama
@@ -271,7 +278,26 @@ const formatDateTime = (isoString) => {
   }).format(new Date(isoString));
 };
 
-const readLocalOrders = () => {
+const readLocalOrders = (userId) => {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    if (!userId) return [];
+    return list.filter((item) => item.user_id === userId);
+  } catch {
+    return [];
+  }
+};
+
+const writeAllLocalOrders = (orders) => {
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(orders));
+  } catch {
+    // Abaikan jika penyimpanan lokal penuh
+  }
+};
+
+const readAllLocalOrders = () => {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
     return raw ? JSON.parse(raw) : [];
@@ -280,11 +306,24 @@ const readLocalOrders = () => {
   }
 };
 
-const writeLocalOrders = (orders) => {
+const readLocalUser = () => {
   try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(orders));
+    const raw = localStorage.getItem(LOCAL_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
   } catch {
-    // Abaikan jika penyimpanan lokal penuh
+    return null;
+  }
+};
+
+const writeLocalUser = (user) => {
+  try {
+    if (user) {
+      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+    }
+  } catch {
+    // Abaikan
   }
 };
 
@@ -305,6 +344,19 @@ export default function App() {
   const [showReceipt, setShowReceipt] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
 
+  // State Autentikasi (Supabase Auth + Fallback Lokal)
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authFullName, setAuthFullName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authInfo, setAuthInfo] = useState('');
+
+  // State Pop-up Pesanan Tersimpan & Supabase
   const [showSavedModal, setShowSavedModal] = useState(false);
   const [savedOrders, setSavedOrders] = useState([]);
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
@@ -314,13 +366,69 @@ export default function App() {
   );
   const [dbError, setDbError] = useState('');
 
+  useEffect(() => {
+    let active = true;
+
+    const initSession = async () => {
+      if (!isSupabaseConfigured || !supabase) {
+        if (active) {
+          setCurrentUser(readLocalUser());
+          setAuthLoading(false);
+        }
+        return;
+      }
+
+      const { data } = await supabase.auth.getSession();
+      if (active) {
+        setCurrentUser(data?.session?.user || null);
+        setAuthLoading(false);
+      }
+    };
+
+    initSession();
+
+    if (!isSupabaseConfigured || !supabase) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) {
+        setCurrentUser(session?.user || null);
+      }
+    });
+
+    return () => {
+      active = false;
+      listener?.subscription?.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (currentUser && !customerName) {
+      const displayName =
+        currentUser.user_metadata?.full_name ||
+        (currentUser.email ? currentUser.email.split('@')[0] : '');
+      if (displayName) {
+        setCustomerName(displayName);
+      }
+    }
+  }, [currentUser, customerName]);
+
   const fetchSavedOrders = useCallback(async () => {
     setIsLoadingOrders(true);
     setDbError('');
 
+    if (!currentUser) {
+      setSavedOrders([]);
+      setIsLoadingOrders(false);
+      return;
+    }
+
     if (!isSupabaseConfigured || !supabase) {
       setDbStatus('local');
-      setSavedOrders(readLocalOrders());
+      setSavedOrders(readLocalOrders(currentUser.id));
       setIsLoadingOrders(false);
       return;
     }
@@ -328,25 +436,116 @@ export default function App() {
     const { data, error } = await supabase
       .from('orders')
       .select('*')
+      .eq('user_id', currentUser.id)
       .order('created_at', { ascending: false })
       .limit(30);
 
     if (error) {
       setDbStatus('local');
       setDbError(error.message);
-      setSavedOrders(readLocalOrders());
+      setSavedOrders(readLocalOrders(currentUser.id));
     } else {
       setDbStatus('supabase');
       setSavedOrders(data || []);
-      writeLocalOrders(data || []);
     }
 
     setIsLoadingOrders(false);
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
     fetchSavedOrders();
   }, [fetchSavedOrders]);
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthSubmitting(true);
+    setAuthError('');
+    setAuthInfo('');
+
+    const cleanEmail = authEmail.trim();
+    const cleanName = authFullName.trim();
+
+    if (!isSupabaseConfigured || !supabase) {
+      const mockUser = {
+        id: `local-user-${btoa(cleanEmail).slice(0, 12)}`,
+        email: cleanEmail,
+        user_metadata: { full_name: cleanName || cleanEmail.split('@')[0] }
+      };
+      writeLocalUser(mockUser);
+      setCurrentUser(mockUser);
+      setShowAuthModal(false);
+      setAuthPassword('');
+      setAuthSubmitting(false);
+      return;
+    }
+
+    if (authMode === 'register') {
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: authPassword,
+        options: {
+          data: { full_name: cleanName || cleanEmail.split('@')[0] }
+        }
+      });
+
+      if (error) {
+        setAuthError(error.message);
+      } else if (data?.user) {
+        if (data.session) {
+          await supabase.from('profiles').upsert([
+            {
+              id: data.user.id,
+              email: cleanEmail,
+              full_name: cleanName || cleanEmail.split('@')[0],
+              role: 'customer'
+            }
+          ]);
+          setCurrentUser(data.user);
+          setShowAuthModal(false);
+          setAuthPassword('');
+        } else {
+          setAuthInfo(
+            'Akun berhasil didaftarkan. Silakan cek kotak masuk email untuk verifikasi lalu login.'
+          );
+          setAuthMode('login');
+        }
+      }
+    } else {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password: authPassword
+      });
+
+      if (error) {
+        setAuthError(error.message);
+      } else if (data?.user) {
+        await supabase.from('profiles').upsert([
+          {
+            id: data.user.id,
+            email: data.user.email || cleanEmail,
+            full_name:
+              data.user.user_metadata?.full_name || cleanEmail.split('@')[0],
+            role: 'customer'
+          }
+        ]);
+        setCurrentUser(data.user);
+        setShowAuthModal(false);
+        setAuthPassword('');
+      }
+    }
+
+    setAuthSubmitting(false);
+  };
+
+  const handleLogout = async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    } else {
+      writeLocalUser(null);
+    }
+    setCurrentUser(null);
+    setSavedOrders([]);
+  };
 
   const filteredMenu = MENU_ITEMS.filter((item) => {
     const matchesCategory = selectedCategory === 'Semua' || item.category === selectedCategory;
@@ -398,6 +597,14 @@ export default function App() {
 
   const handleCheckout = async (e) => {
     e.preventDefault();
+
+    if (!currentUser) {
+      setAuthError('Silakan login terlebih dahulu agar pesanan tersimpan ke akun dan database Anda.');
+      setAuthMode('login');
+      setShowAuthModal(true);
+      return;
+    }
+
     setIsSubmitting(true);
     setDbError('');
 
@@ -412,6 +619,7 @@ export default function App() {
     }));
 
     const payload = {
+      user_id: currentUser.id,
       order_number: randomNum,
       customer_name: customerName.trim(),
       order_type: orderType,
@@ -442,23 +650,19 @@ export default function App() {
       if (error) {
         setDbStatus('local');
         setDbError(error.message);
-        const updatedLocal = [savedRecord, ...readLocalOrders()];
-        writeLocalOrders(updatedLocal);
-        setSavedOrders(updatedLocal);
+        const updatedAll = [savedRecord, ...readAllLocalOrders()];
+        writeAllLocalOrders(updatedAll);
+        setSavedOrders(readLocalOrders(currentUser.id));
       } else if (data) {
         setDbStatus('supabase');
         savedRecord = data;
-        setSavedOrders((prev) => {
-          const next = [data, ...prev];
-          writeLocalOrders(next);
-          return next;
-        });
+        setSavedOrders((prev) => [data, ...prev]);
       }
     } else {
       setDbStatus('local');
-      const updatedLocal = [savedRecord, ...readLocalOrders()];
-      writeLocalOrders(updatedLocal);
-      setSavedOrders(updatedLocal);
+      const updatedAll = [savedRecord, ...readAllLocalOrders()];
+      writeAllLocalOrders(updatedAll);
+      setSavedOrders(readLocalOrders(currentUser.id));
     }
 
     setOrderNumber(savedRecord.order_number);
@@ -504,11 +708,9 @@ export default function App() {
         return;
       }
     }
-    setSavedOrders((prev) => {
-      const next = prev.filter((item) => item.id !== order.id);
-      writeLocalOrders(next);
-      return next;
-    });
+    const remainingAll = readAllLocalOrders().filter((item) => item.id !== order.id);
+    writeAllLocalOrders(remainingAll);
+    setSavedOrders((prev) => prev.filter((item) => item.id !== order.id));
   };
 
   const resetOrder = () => {
@@ -517,30 +719,35 @@ export default function App() {
     setSelectedRice(RICE_OPTIONS[2]);
     setSelectedNotes([]);
     setCustomNote('');
-    setCustomerName('');
   };
+
+  const activeUserLabel =
+    currentUser?.user_metadata?.full_name ||
+    currentUser?.email ||
+    'Akun';
 
   return (
     <div className="min-h-screen bg-[#FDF8F2] text-stone-800 font-sans">
+      {/* Header / Navbar */}
       <header className="sticky top-0 z-30 bg-[#FDF8F2]/95 backdrop-blur-md border-b border-orange-200/80 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#D95D24] text-white flex items-center justify-center shadow-sm shrink-0">
               <Utensils className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-bold text-lg sm:text-xl tracking-tight text-stone-900 leading-none truncate">
+              <h1 className="font-bold text-base sm:text-xl tracking-tight text-stone-900 leading-none truncate">
                 Warteg Bahari <span className="text-[#D95D24]">Nusantara</span>
               </h1>
-              <p className="text-xs text-stone-500 mt-0.5 flex items-center gap-1.5 truncate">
+              <p className="text-xs text-stone-500 mt-0.5 hidden sm:flex items-center gap-1.5 truncate">
                 <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
                 Masakan Rumah Hangat • Buka 06.00 – 22.00
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-            <div className="hidden md:flex items-center gap-5 text-sm text-stone-600">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="hidden xl:flex items-center gap-4 text-sm text-stone-600 mr-1">
               <span className="flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-[#D95D24]" />
                 Jl. Raya Pamulang No. 45
@@ -557,18 +764,51 @@ export default function App() {
                 setShowSavedModal(true);
                 fetchSavedOrders();
               }}
-              className="px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 border border-orange-200 text-stone-800 text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-2xs transition cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-white hover:bg-orange-50 border border-orange-200 text-stone-800 text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
             >
               <History className="w-4 h-4 text-[#D95D24]" />
-              <span>Pesanan Tersimpan</span>
+              <span className="hidden md:inline">Pesanan Tersimpan</span>
               <span className="px-2 py-0.5 rounded-full bg-[#2E5A36] text-white text-xs font-bold">
                 {savedOrders.length}
               </span>
             </button>
+
+            {authLoading ? null : currentUser ? (
+              <div className="flex items-center gap-1.5">
+                <div className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold max-w-[160px] truncate">
+                  <UserCheck className="w-3.5 h-3.5 text-[#2E5A36] shrink-0" />
+                  <span className="truncate">{activeUserLabel}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Keluar akun"
+                  className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-red-50 hover:text-red-700 border border-stone-200 text-stone-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Keluar</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError('');
+                  setAuthInfo('');
+                  setAuthMode('login');
+                  setShowAuthModal(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#2E5A36] hover:bg-[#24472a] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Masuk</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
+      {/* Hero Banner */}
       <section className="bg-gradient-to-r from-[#2E5A36] via-[#264b2d] to-[#1e3c24] text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
@@ -604,8 +844,10 @@ export default function App() {
         </div>
       </section>
 
+      {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Kolom Kiri: Etalase Menu */}
           <div className="lg:col-span-7 xl:col-span-8 space-y-6">
             <div className="bg-white p-4 rounded-2xl border border-orange-100 shadow-xs space-y-4">
               <div className="relative">
@@ -746,6 +988,7 @@ export default function App() {
             )}
           </div>
 
+          {/* Kolom Kanan: Rakit Piring & Checkout */}
           <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 space-y-5">
             <form
               onSubmit={handleCheckout}
@@ -774,6 +1017,23 @@ export default function App() {
               </div>
 
               <div className="p-5 space-y-5">
+                {!currentUser && !authLoading && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-950">
+                    <span>Masuk akun dulu agar pesanan tersimpan ke database.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthError('');
+                        setAuthInfo('');
+                        setShowAuthModal(true);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#2E5A36] text-white font-semibold shrink-0 cursor-pointer"
+                    >
+                      Masuk
+                    </button>
+                  </div>
+                )}
+
                 <div className="bg-[#F4EFE6] rounded-2xl p-4 border border-stone-200/80 text-center">
                   <div className="w-44 h-44 mx-auto rounded-full bg-white border-4 border-stone-200 shadow-inner flex items-center justify-center relative overflow-hidden">
                     <div className="w-36 h-36 rounded-full bg-[#3A7244] border-2 border-dashed border-emerald-200/50 flex flex-wrap items-center justify-center gap-1.5 p-3">
@@ -1022,6 +1282,150 @@ export default function App() {
         </div>
       </main>
 
+      {/* Modal Login / Daftar Akun */}
+      {showAuthModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200">
+            <div className="flex items-center justify-between pb-4 border-b border-stone-200">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#2E5A36] text-white flex items-center justify-center">
+                  <LogIn className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-lg text-stone-900 leading-tight">
+                    {authMode === 'login' ? 'Masuk ke Akun' : 'Daftar Akun Baru'}
+                  </h3>
+                  <p className="text-xs text-stone-500">
+                    {isSupabaseConfigured
+                      ? 'Autentikasi & database Supabase'
+                      : 'Mode penyimpanan lokal (LocalStorage)'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAuthModal(false)}
+                className="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center text-stone-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 bg-stone-100 p-1 rounded-xl mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError('');
+                }}
+                className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  authMode === 'login'
+                    ? 'bg-white text-stone-900 shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setAuthError('');
+                }}
+                className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                  authMode === 'register'
+                    ? 'bg-white text-stone-900 shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                Daftar
+              </button>
+            </div>
+
+            {authError && (
+              <div className="mt-4 px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                {authError}
+              </div>
+            )}
+
+            {authInfo && (
+              <div className="mt-4 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
+                {authInfo}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3.5">
+              {authMode === 'register' && (
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Nama Lengkap
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      required
+                      value={authFullName}
+                      onChange={(e) => setAuthFullName(e.target.value)}
+                      placeholder="Nama Anda..."
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:border-[#2E5A36]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="nama@email.com"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:border-[#2E5A36]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">
+                  Kata Sandi
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:border-[#2E5A36]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                className="w-full py-3 rounded-xl bg-[#D95D24] hover:bg-[#c24e19] disabled:bg-stone-300 text-white font-bold text-sm shadow-md transition cursor-pointer"
+              >
+                {authSubmitting
+                  ? 'Memproses...'
+                  : authMode === 'login'
+                    ? 'Masuk Sekarang'
+                    : 'Buat Akun'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Pop-up Pesanan Tersimpan */}
       {showSavedModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
@@ -1069,14 +1473,33 @@ export default function App() {
             )}
 
             <div className="p-6 overflow-y-auto space-y-3 flex-1">
-              {isLoadingOrders ? (
+              {!currentUser ? (
+                <div className="text-center py-10 space-y-3">
+                  <p className="text-sm font-semibold text-stone-700">
+                    Anda belum masuk akun.
+                  </p>
+                  <p className="text-xs text-stone-500 max-w-xs mx-auto">
+                    Masuk terlebih dahulu untuk melihat dan memuat kembali riwayat pesanan dari database Anda.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSavedModal(false);
+                      setShowAuthModal(true);
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-[#2E5A36] hover:bg-[#24472a] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Masuk Sekarang
+                  </button>
+                </div>
+              ) : isLoadingOrders ? (
                 <p className="text-sm text-stone-500 text-center py-8">
                   Memuat daftar pesanan tersimpan...
                 </p>
               ) : savedOrders.length === 0 ? (
                 <div className="text-center py-10 space-y-2">
                   <p className="text-sm font-medium text-stone-600">
-                    Belum ada pesanan tersimpan.
+                    Belum ada pesanan tersimpan untuk akun ini.
                   </p>
                   <p className="text-xs text-stone-400">
                     Pesanan yang Anda checkout akan otomatis tersimpan di sini.
@@ -1151,6 +1574,7 @@ export default function App() {
         </div>
       )}
 
+      {/* Modal Struk Digital */}
       {showReceipt && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-200">
