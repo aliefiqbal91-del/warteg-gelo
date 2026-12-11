@@ -305,7 +305,6 @@ export default function App() {
   const [showReceipt, setShowReceipt] = useState(false);
   const [orderNumber, setOrderNumber] = useState('');
 
-  // State Pop-up Pesanan Tersimpan & Supabase
   const [showSavedModal, setShowSavedModal] = useState(false);
   const [savedOrders, setSavedOrders] = useState([]);
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
@@ -473,20 +472,19 @@ export default function App() {
     setSelectedRice(matchedRice);
 
     const rebuiltCart = Array.isArray(order.items)
-      ? order.items
-          .map((savedItem) => {
-            const baseMenu = MENU_ITEMS.find((m) => m.id === savedItem.id);
-            if (baseMenu) {
-              return { ...baseMenu, qty: savedItem.qty || 1 };
-            }
-            return {
-              id: savedItem.id || `custom-${savedItem.name}`,
-              name: savedItem.name,
-              price: savedItem.price || 0,
-              qty: savedItem.qty || 1,
-              emoji: savedItem.emoji || '🍽️'
-            };
-          })
+      ? order.items.map((savedItem) => {
+          const baseMenu = MENU_ITEMS.find((m) => m.id === savedItem.id);
+          if (baseMenu) {
+            return { ...baseMenu, qty: savedItem.qty || 1 };
+          }
+          return {
+            id: savedItem.id || `custom-${savedItem.name}`,
+            name: savedItem.name,
+            price: savedItem.price || 0,
+            qty: savedItem.qty || 1,
+            emoji: savedItem.emoji || '🍽️'
+          };
+        })
       : [];
 
     setCart(rebuiltCart);
@@ -524,7 +522,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#FDF8F2] text-stone-800 font-sans">
-      {/* Header / Navbar */}
       <header className="sticky top-0 z-30 bg-[#FDF8F2]/95 backdrop-blur-md border-b border-orange-200/80 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -572,7 +569,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Hero Banner */}
       <section className="bg-gradient-to-r from-[#2E5A36] via-[#264b2d] to-[#1e3c24] text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
@@ -608,12 +604,9 @@ export default function App() {
         </div>
       </section>
 
-      {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Kolom Kiri: Etalase Menu */}
           <div className="lg:col-span-7 xl:col-span-8 space-y-6">
-            {/* Search & Category Tabs */}
             <div className="bg-white p-4 rounded-2xl border border-orange-100 shadow-xs space-y-4">
               <div className="relative">
                 <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -644,7 +637,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Grid Kartu Menu */}
             {filteredMenu.length === 0 ? (
               <div className="bg-white rounded-2xl p-12 text-center border border-orange-100">
                 <p className="text-stone-500 font-medium">Lauk "{searchQuery}" tidak ditemukan di etalase.</p>
@@ -754,13 +746,11 @@ export default function App() {
             )}
           </div>
 
-          {/* Kolom Kanan: Rakit Piring & Checkout */}
           <div className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 space-y-5">
             <form
               onSubmit={handleCheckout}
               className="bg-white rounded-2xl border border-orange-200/90 shadow-md overflow-hidden"
             >
-              {/* Header Piring */}
               <div className="bg-[#2E5A36] text-white px-5 py-4 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                   <ShoppingBag className="w-5 h-5 text-amber-300" />
@@ -784,7 +774,6 @@ export default function App() {
               </div>
 
               <div className="p-5 space-y-5">
-                {/* Visualisasi Piring Daun Pisang */}
                 <div className="bg-[#F4EFE6] rounded-2xl p-4 border border-stone-200/80 text-center">
                   <div className="w-44 h-44 mx-auto rounded-full bg-white border-4 border-stone-200 shadow-inner flex items-center justify-center relative overflow-hidden">
                     <div className="w-36 h-36 rounded-full bg-[#3A7244] border-2 border-dashed border-emerald-200/50 flex flex-wrap items-center justify-center gap-1.5 p-3">
@@ -823,7 +812,6 @@ export default function App() {
                   </p>
                 </div>
 
-                {/* Pilihan Nasi */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
                     1. Pilih Porsi Nasi
@@ -849,7 +837,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Daftar Lauk di Keranjang */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
                     2. Rincian Lauk & Sayur
@@ -897,7 +884,6 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Catatan Racikan */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
                     3. Catatan Racikan (Opsional)
@@ -931,7 +917,6 @@ export default function App() {
                   />
                 </div>
 
-                {/* Tipe Pesanan & Nama Pemesan */}
                 <div className="grid grid-cols-1 gap-3 pt-2 border-t border-stone-100">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-1.5">
@@ -992,7 +977,6 @@ export default function App() {
                   />
                 </div>
 
-                {/* Ringkasan Biaya */}
                 <div className="bg-stone-50 rounded-xl p-3.5 space-y-1.5 text-xs">
                   <div className="flex justify-between text-stone-600">
                     <span>Subtotal Lauk & Minum</span>
@@ -1038,7 +1022,6 @@ export default function App() {
         </div>
       </main>
 
-      {/* Pop-up Pesanan Tersimpan */}
       {showSavedModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
@@ -1168,7 +1151,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Struk Digital */}
       {showReceipt && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 duration-200">
@@ -1248,3 +1230,4 @@ export default function App() {
       )}
     </div>
   );
+}
